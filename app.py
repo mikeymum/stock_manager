@@ -40,17 +40,45 @@ class StockManagerApp:
         currency_cb.grid(row=0, column=6, padx=5)
         currency_cb.bind('<<ComboboxSelected>>', lambda e: self.update_table() or self.update_chart())
 
+
         self.tree = ttk.Treeview(self.root, columns=('Ticker', 'Quantity', 'Price', 'Value', 'Include'), show='headings')
         for col in self.tree['columns']:
             self.tree.heading(col, text=col)
         self.tree.pack(padx=10, pady=10, fill='x')
         self.tree.bind('<ButtonRelease-1>', self.toggle_include)
+        self.tree.bind('<Button-3>', self.show_context_menu)  # Right-click
+
+        # Context menu for removing stocks
+        self.menu = tk.Menu(self.root, tearoff=0)
+        self.menu.add_command(label="Remove Stock", command=self.remove_selected_stock)
 
         self.total_label = ttk.Label(self.root, text='Total Value: $0.00')
         self.total_label.pack(pady=5)
 
-        self.chart_canvas = tk.Canvas(self.root, width=400, height=200, bg='white')
-        self.chart_canvas.pack(padx=10, pady=10)
+        self.chart_canvas = tk.Canvas(self.root, width=700, height=350, bg='white')
+        self.chart_canvas.pack(padx=20, pady=20)
+
+    def show_context_menu(self, event):
+        # Identify row under mouse and select it
+        item = self.tree.identify_row(event.y)
+        if item:
+            self.tree.selection_set(item)
+            self.menu.post(event.x_root, event.y_root)
+
+    def remove_selected_stock(self):
+        selected = self.tree.selection()
+        if not selected:
+            return
+        idx = int(selected[0])
+        stock = self.stocks[idx]
+        ticker = stock.get('ticker', 'Unknown')
+        if messagebox.askyesno('Remove Stock', f"Are you sure you want to remove {ticker}?"):
+            del self.stocks[idx]
+            self.save_data()
+            self.update_table()
+            self.update_chart()
+
+
 
     def add_stock(self):
         query = self.ticker_entry.get().strip()
@@ -169,14 +197,52 @@ class StockManagerApp:
         hist = self.get_7day_history()
         if len(hist) < 2:
             return
-        w, h = 400, 200
+        w, h = 700, 350
+        # Increased padding for better appearance
+        top_margin = 40
+        right_margin = 40
+        bottom_margin = 60
+        left_margin = 80
+        # Chart area
+        chart_w = w - left_margin - right_margin
+        chart_h = h - top_margin - bottom_margin
         vals = [x['value'] for x in hist]
         minv, maxv = min(vals), max(vals)
+        # If all values are the same, add a small range for visual clarity
         if maxv == minv:
-            maxv += 1
-        points = [((i/(len(vals)-1))*w, h - ((v-minv)/(maxv-minv))*h) for i, v in enumerate(vals)]
+            maxv = minv + (minv * 0.01 if minv != 0 else 1)
+            # Show a message if all values are the same
+            self.chart_canvas.create_text(w/2, h/2, text='No change in value', fill='gray', font=('Arial', 18, 'italic'))
+        # Draw grid lines and Y ticks
+        for i in range(6):
+            frac = i / 5
+            y_val = minv + (maxv-minv) * (1-frac)
+            y = top_margin + frac * chart_h
+            self.chart_canvas.create_line(left_margin, y, w-right_margin, y, fill='#e0e0e0', dash=(2,2))
+            self.chart_canvas.create_text(left_margin-10, y, text=f"{y_val:.2f}", anchor='e', font=('Arial', 11))
+        # Draw X ticks and grid
+        for i, entry in enumerate(hist):
+            x = left_margin + (i/(len(hist)-1)) * chart_w
+            if len(hist) > 14 and i % 2 != 0:
+                continue
+            self.chart_canvas.create_line(x, h-bottom_margin, x, top_margin, fill='#e0e0e0', dash=(2,2))
+            date_str = entry['time']
+            self.chart_canvas.create_text(x, h-bottom_margin+18, text=date_str[-5:], anchor='n', font=('Arial', 11))
+        # Draw axes
+        self.chart_canvas.create_line(left_margin, h-bottom_margin, w-right_margin, h-bottom_margin, fill='#222', width=2)  # X axis
+        self.chart_canvas.create_line(left_margin, h-bottom_margin, left_margin, top_margin, fill='#222', width=2)          # Y axis
+        # Axis labels
+        self.chart_canvas.create_text(w/2, h-18, text='Date', font=('Arial', 14, 'bold'))
+        self.chart_canvas.create_text(30, h/2, text='Value', font=('Arial', 14, 'bold'), angle=90)
+        # Chart line and points
+        points = [(
+            left_margin + (i/(len(vals)-1))*chart_w,
+            top_margin + (1-(v-minv)/(maxv-minv))*chart_h
+        ) for i, v in enumerate(vals)]
         for i in range(1, len(points)):
-            self.chart_canvas.create_line(*points[i-1], *points[i], fill='blue', width=2)
+            self.chart_canvas.create_line(*points[i-1], *points[i], fill='#1976d2', width=3, smooth=True)
+        for x, y in points:
+            self.chart_canvas.create_oval(x-4, y-4, x+4, y+4, fill='#1976d2', outline='white', width=1)
 
     def get_7day_history(self):
         # Fetch historical prices for each stock for last 7 days, sum portfolio value per day
@@ -187,15 +253,21 @@ class StockManagerApp:
         now = datetime.now()
         dates = [(now - timedelta(days=i)).date() for i in reversed(range(days))]
         values = []
+        # Track last known price for each stock
+        last_prices = {}
         for d in dates:
             total = 0
             for stock in self.stocks:
                 if not stock.get('include', True):
                     continue
-                hist = self.fetch_stock_history(stock['ticker'], d, d)
+                ticker = stock['ticker']
+                hist = self.fetch_stock_history(ticker, d, d)
                 if hist:
                     price = hist[0] * fx
-                    total += stock['qty'] * price
+                    last_prices[ticker] = price
+                else:
+                    price = last_prices.get(ticker, stock['price'] * fx)
+                total += stock['qty'] * price
             values.append({'time': d.isoformat(), 'value': total})
         return values
 
