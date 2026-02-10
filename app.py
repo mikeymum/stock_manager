@@ -208,9 +208,11 @@ class StockManagerApp:
         chart_h = h - top_margin - bottom_margin
         vals = [x['value'] for x in hist]
         minv, maxv = min(vals), max(vals)
+        # Y axis should start from 0
+        minv = 0
         # If all values are the same, add a small range for visual clarity
         if maxv == minv:
-            maxv = minv + (minv * 0.01 if minv != 0 else 1)
+            maxv = minv + (1 if minv == 0 else minv * 0.01)
             # Show a message if all values are the same
             self.chart_canvas.create_text(w/2, h/2, text='No change in value', fill='gray', font=('Arial', 18, 'italic'))
         # Draw grid lines and Y ticks
@@ -221,19 +223,23 @@ class StockManagerApp:
             self.chart_canvas.create_line(left_margin, y, w-right_margin, y, fill='#e0e0e0', dash=(2,2))
             self.chart_canvas.create_text(left_margin-10, y, text=f"{y_val:.2f}", anchor='e', font=('Arial', 11))
         # Draw X ticks and grid
+        from datetime import datetime as dt
         for i, entry in enumerate(hist):
             x = left_margin + (i/(len(hist)-1)) * chart_w
             if len(hist) > 14 and i % 2 != 0:
                 continue
             self.chart_canvas.create_line(x, h-bottom_margin, x, top_margin, fill='#e0e0e0', dash=(2,2))
-            date_str = entry['time']
-            self.chart_canvas.create_text(x, h-bottom_margin+18, text=date_str[-5:], anchor='n', font=('Arial', 11))
+            # Format date as DD/MM/YYYY
+            try:
+                date_obj = dt.strptime(entry['time'], '%Y-%m-%d')
+                date_str = date_obj.strftime('%d/%m/%Y')
+            except Exception:
+                date_str = entry['time']
+            self.chart_canvas.create_text(x, h-bottom_margin+18, text=date_str, anchor='n', font=('Arial', 11))
         # Draw axes
         self.chart_canvas.create_line(left_margin, h-bottom_margin, w-right_margin, h-bottom_margin, fill='#222', width=2)  # X axis
         self.chart_canvas.create_line(left_margin, h-bottom_margin, left_margin, top_margin, fill='#222', width=2)          # Y axis
-        # Axis labels
-        self.chart_canvas.create_text(w/2, h-18, text='Date', font=('Arial', 14, 'bold'))
-        self.chart_canvas.create_text(30, h/2, text='Value', font=('Arial', 14, 'bold'), angle=90)
+        # Axis labels removed as requested
         # Chart line and points
         points = [(
             left_margin + (i/(len(vals)-1))*chart_w,
