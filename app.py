@@ -1,3 +1,4 @@
+
 import tkinter as tk
 from tkinter import ttk, messagebox
 import json
@@ -5,16 +6,19 @@ import os
 import requests
 import tkinter.simpledialog as simpledialog
 from datetime import datetime
+from dotenv import load_dotenv
+
 
 DATA_FILE = 'stocks.json'
 
 class StockManagerApp:
     def __init__(self, root):
+        load_dotenv()
         self.root = root
         self.root.title('Stock Manager')
         self.stocks = []
         self.history = []
-        self.finnhub_api_key = 'd65pkohr01qiish0kfr0d65pkohr01qiish0kfrg'
+        self.finnhub_api_key = os.getenv('FINNHUB_API_KEY', '')
         self.currency = tk.StringVar(value='USD')
         self.load_data()
         self.create_widgets()
